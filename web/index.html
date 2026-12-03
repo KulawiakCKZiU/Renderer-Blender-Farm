@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farma renderująca Blender</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e3e6ea;
+    --accent: #e87d0d; --accent-dark: #c4660a; --ok: #1f9d55; --warn: #d97706; --err: #dc2626;
+    --busy: #2563eb; --off: #9ca3af;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { background: #23272f; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .logo { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; font-weight: 700; }
+  header .sub { color: #b8bec9; font-size: 13px; margin-left: auto; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h2 .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  button, .btn { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 6px;
+    padding: 6px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover, .btn:hover { border-color: #b9bfc8; background: #fafafa; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent-dark); }
+  button.danger { color: var(--err); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  input[type=number] { width: 90px; }
+
+  /* stanowiska */
+  .stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .st { border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; user-select: none;
+    position: relative; transition: border-color .15s, background .15s; min-height: 104px; }
+  .st:hover { border-color: #c9ced6; }
+  .st.sel { border-color: var(--accent); background: #fff8f1; }
+  .st.offline { opacity: .6; }
+  .st .top { display: flex; align-items: center; gap: 8px; }
+  .st input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; pointer-events: none; }
+  .st .name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st .edit { border: none; background: none; padding: 0 2px; color: var(--muted); font-size: 13px; }
+  .st .badge { font-size: 11px; background: #23272f; color: #fff; padding: 1px 6px; border-radius: 4px; }
+  .st .state { margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .st .meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .bar { height: 6px; background: #eceef1; border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; background: var(--busy); transition: width .4s; }
+  .bar.big { height: 10px; border-radius: 5px; display: flex; }
+  .bar.big > .done { background: var(--ok); } .bar.big > .rend { background: var(--busy); } .bar.big > .fail { background: var(--err); }
+
+  /* nowe zadanie */
+  .drop { border: 2px dashed #c9ced6; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; color: var(--muted); }
+  .drop.over { border-color: var(--accent); background: #fff8f1; color: var(--text); }
+  .form { display: none; gap: 12px 20px; grid-template-columns: repeat(auto-fit, minmax(170px, auto)); align-items: end; margin-top: 12px; }
+  .form.show { display: grid; }
+  .form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+  .form .wide { grid-column: 1 / -1; }
+  .info { background: #f6f7f9; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .warn { color: var(--warn); }
+  .error { color: var(--err); }
+
+  /* zadania */
+  .job { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .job .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .job .title { font-weight: 600; font-size: 15px; }
+  .pill { font-size: 11.5px; padding: 2px 8px; border-radius: 10px; color: #fff; }
+  .job .actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .job .stats { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .frames { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 10px; }
+  .fr { width: 14px; height: 14px; border-radius: 3px; background: #e3e6ea; cursor: default; }
+  .fr.done { background: var(--ok); cursor: pointer; } .fr.rendering { background: var(--busy); } .fr.failed { background: var(--err); }
+  .preview { display: flex; gap: 14px; margin-top: 10px; align-items: flex-start; }
+  .preview img { max-width: 360px; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); background: #222; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; width: max-content; }
+  .seg button { border: none; border-radius: 0; padding: 7px 16px; }
+  .seg button.on { background: #23272f; color: #fff; }
+  .form.still .anim-only, .form:not(.still) .still-only { display: none; }
+  /* składanie obrazu z kafelków */
+  .canvas { position: relative; background: #2a2d33; border-radius: 6px; overflow: hidden; width: 480px; max-width: 100%; }
+  .canvas .tile { position: absolute; overflow: hidden; outline: 1px solid rgba(255,255,255,.08); }
+  .preview .canvas img { position: absolute; display: block; max-width: none; max-height: none; border: none; border-radius: 0; }
+  .preview .canvas.final img.full { position: static; }
+  .canvas .tile.rendering { background: rgba(37,99,235,.35); animation: pulse 1.2s ease-in-out infinite; }
+  .canvas .tile.failed { background: rgba(220,38,38,.5); }
+  .canvas .tile .who { position: absolute; inset: 0; display: grid; place-items: center; color: #fff;
+    font-size: 11px; text-shadow: 0 1px 2px #000; text-align: center; padding: 2px; }
+  @keyframes pulse { 50% { background: rgba(37,99,235,.15); } }
+  .canvas.final img.full { width: 100%; display: block; }
+
+  /* ustawienia */
+  .settings { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 900px) { .settings { grid-template-columns: 1fr; } }
+  code.cmd { display: block; background: #23272f; color: #e8eaed; padding: 10px 12px; border-radius: 8px; font-size: 12.5px;
+    word-break: break-all; margin: 6px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #23272f; color: #fff;
+    padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  .empty { color: var(--muted); padding: 10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">B</div>
+  <h1>Farma renderująca Blender</h1>
+  <div class="sub" id="serverInfo"></div>
+</header>
+
+<main>
+  <section>
+    <h2>Stanowiska
+      <span class="muted small" id="selCount"></span>
+      <span class="spacer"></span>
+      <button onclick="selectAll(true)">Zaznacz wszystkie</button>
+      <button onclick="selectAll(false)">Odznacz wszystkie</button>
+      <button onclick="selectAll(true, true)" title="Zaznacz tylko te, które są teraz włączone">Zaznacz włączone</button>
+    </h2>
+    <div class="stations" id="stations"></div>
+    <div class="empty" id="noStations" style="display:none">
+      Żadne stanowisko jeszcze się nie zgłosiło. Zainstaluj agenta na komputerach (sekcja „Ustawienia i instalacja” na dole strony).
+    </div>
+  </section>
+
+  <section>
+    <h2>Nowe zadanie</h2>
+    <div class="drop" id="drop">
+      <b>Przeciągnij tu plik .blend</b> albo kliknij, aby wybrać.<br>
+      <span class="small">Wskazówka: w Blenderze użyj <i>Plik → Dane zewnętrzne → Spakuj zasoby</i>, żeby tekstury trafiły do pliku.</span>
+      <input type="file" id="file" accept=".blend" hidden>
+    </div>
+    <div class="info" id="uploadStatus" style="display:none; margin-top:10px"></div>
+    <div class="form" id="jobForm">
+      <div class="wide seg" id="kindSeg">
+        <button type="button" data-kind="anim" class="on" onclick="setKind('anim')">Animacja</button>
+        <button type="button" data-kind="still" onclick="setKind('still')">Pojedynczy obraz</button>
+      </div>
+      <label class="wide">Nazwa zadania <input type="text" id="jName"></label>
+      <label class="anim-only">Klatka początkowa <input type="number" id="jStart" value="1"></label>
+      <label class="anim-only">Klatka końcowa <input type="number" id="jEnd" value="250"></label>
+      <label class="anim-only">Co którą klatkę <input type="number" id="jStep" value="1" min="1"></label>
+      <label class="anim-only">Klatek na sekundę (film) <input type="number" id="jFps" value="24" min="1" max="240" step="any"></label>
+      <label class="anim-only" style="flex-direction:row; display:flex; align-items:center; gap:6px; color:var(--text)">
+        <input type="checkbox" id="jVideo" checked> Po zakończeniu złóż film MP4</label>
+      <label class="still-only">Klatka <input type="number" id="jFrame" value="1"></label>
+      <label class="still-only">Podział na kafelki
+        <select id="jGrid" onchange="drawGridPreview()">
+          <option value="auto">Automatycznie</option>
+          <option value="2x2">2 × 2 (4)</option><option value="3x3">3 × 3 (9)</option>
+          <option value="4x3">4 × 3 (12)</option><option value="4x4">4 × 4 (16)</option>
+          <option value="6x4">6 × 4 (24)</option><option value="6x6">6 × 6 (36)</option>
+          <option value="8x6">8 × 6 (48)</option><option value="8x8">8 × 8 (64)</option>
+        </select></label>
+      <label class="still-only" title="Zapas renderowany wokół kafelka i odrzucany przy sklejaniu - usuwa szwy po odszumianiu">
+        Nakładka (px) <input type="number" id="jOverlap" value="16" min="0" max="128"></label>
+      <div class="still-only wide small muted" id="gridHint"></div>
+      <label>Format obrazów
+        <select id="jFormat">
+          <option value="PNG">PNG</option><option value="JPEG">JPEG</option>
+          <option value="OPEN_EXR">OpenEXR</option><option value="TIFF">TIFF</option>
+        </select></label>
+      <label style="flex-direction:row; display:flex; align-items:center; gap:6px; color:var(--text)">
+        <input type="checkbox" id="jGpu"> Użyj karty graficznej (Cycles)</label>
+      <div class="wide row">
+        <button class="primary" id="startBtn" onclick="createJob()">Rozpocznij renderowanie</button>
+        <button onclick="resetUpload()">Anuluj</button>
+        <span class="muted small" id="startHint"></span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Zadania</h2>
+    <div id="jobs"></div>
+  </section>
+
+  <section>
+    <h2>Ustawienia i instalacja</h2>
+    <div class="settings">
+      <div>
+        <b>Wersja Blendera na stanowiskach</b>
+        <div class="row">
+          <select id="targetVersion" onchange="setTarget(this.value)"></select>
+          <button onclick="api('check_updates', {}); toast('Sprawdzam blender.org…')">Sprawdź aktualizacje</button>
+        </div>
+        <label class="row"><input type="checkbox" id="autoUpdate" onchange="api('settings', {auto_update: this.checked})">
+          Automatycznie przechodź na najnowszą wersję</label>
+        <div class="small muted" id="versionInfo"></div>
+        <div class="small" id="packageInfo"></div>
+        <b style="display:block; margin-top:14px">Aktualizacje aplikacji farmy</b>
+        <div class="row">
+          <button onclick="api('app_update', {action: 'check'}); toast('Sprawdzam GitHub…')">Sprawdź aktualizacje aplikacji</button>
+          <button id="appInstall" class="primary" style="display:none" onclick="installApp()">Zainstaluj teraz</button>
+        </div>
+        <label class="row"><input type="checkbox" id="appAuto" onchange="api('app_update', {auto: this.checked})">
+          Instaluj automatycznie (gdy farma nic nie renderuje)</label>
+        <div class="small muted" id="appInfo"></div>
+      </div>
+      <div>
+        <b>Dodawanie stanowisk</b>
+        <div class="row"><button class="primary" onclick="makeInstaller()">Utwórz instalator stanowiska</button></div>
+        <ol class="small" style="margin:6px 0 0 18px; padding:0">
+          <li>Skopiuj plik <b>Instalator stanowiska.exe</b> na pendrive.</li>
+          <li>Na komputerze ucznia kliknij go dwukrotnie i zgódź się na zmiany (<i>Tak</i>).</li>
+          <li>Po chwili stanowisko pojawi się na liście powyżej. Instalator wystarczy uruchomić raz.</li>
+        </ol>
+        <div class="small muted" style="margin-top:6px">Ten komputer został skonfigurowany przy pierwszym uruchomieniu aplikacji.
+          Jeśli Windows pokaże „System Windows ochronił komputer”, kliknij <i>Więcej informacji → Uruchom mimo to</i>.</div>
+        <details class="small" style="margin-top:6px"><summary class="muted">Dla zaawansowanych: instalacja poleceniem</summary>
+          <code class="cmd" id="installCmd"></code>
+          <button onclick="copyCmd()">Kopiuj polecenie</button></details>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+let state = null;
+let upload = null;            // {upload_id, info}
+const openJobs = new Set();   // zadania z rozwiniętą mapą klatek
+const previewFrame = {};      // jobId -> wybrana klatka do podglądu
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2500); }
+
+async function api(name, body) {
+  const r = await fetch("/api/" + name,
+    { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!r.ok) { toast(j.error || "Błąd"); throw new Error(j.error); }
+  refresh();
+  return j;
+}
+
+function fmtTime(s) {
+  if (s == null) return "–";
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${sec} s` : `${sec} s`;
+}
+
+// ------------------------------------------------------------------ stanowiska
+const STATUS = {
+  idle: ["Gotowe", "var(--ok)"], rendering: ["Renderuje", "var(--busy)"], downloading: ["Pobiera plik", "var(--busy)"],
+  updating: ["Instaluje Blendera", "var(--warn)"], no_blender: ["Brak Blendera", "var(--err)"],
+  error: ["Błąd", "var(--err)"], offline: ["Wyłączone", "var(--off)"],
+};
+
+function renderStations() {
+  const el = $("stations");
+  const st = state.stations;
+  $("noStations").style.display = st.length ? "none" : "block";
+  const sel = st.filter(s => s.selected).length, on = st.filter(s => s.online).length;
+  $("selCount").textContent = `wybrano ${sel} z ${st.length} · włączonych ${on}`;
+  el.innerHTML = st.map(s => {
+    const [label, color] = STATUS[s.status] || [s.status, "var(--muted)"];
+    let detail = "";
+    if (s.task) {
+      const job = state.jobs.find(j => j.id === s.task.job);
+      const p = s.progress != null ? Math.round(s.progress) : null;
+      const what = job && job.kind === "still" ? `kafelek ${+s.task.key + 1}` : `klatka ${s.task.frame}`;
+      detail = `<div class="meta">${esc(job ? job.name : "")} · ${what}${p != null ? " · " + p + "%" : ""}</div>
+                <div class="bar"><div style="width:${p ?? 3}%"></div></div>`;
+    } else if (s.message) {
+      detail = `<div class="meta">${esc(s.message)}</div>`;
+    }
+    const target = state.target_version;
+    const verWarn = s.online && target && !s.versions.includes(target) ? ` <span class="warn">(brak ${target})</span>` : "";
+    return `<div class="st ${s.selected ? "sel" : ""} ${s.online ? "" : "offline"}" onclick="toggle('${esc(s.host)}', ${!s.selected})"
+               title="${esc(s.host)}${s.ip ? " · " + esc(s.ip) : ""}${s.cpu ? "\n" + esc(s.cpu) : ""}">
+      <div class="top">
+        <input type="checkbox" ${s.selected ? "checked" : ""}>
+        <span class="name">${esc(s.label)}</span>
+        ${s.is_master ? '<span class="badge">nauczyciel</span>' : ""}
+        <button class="edit" title="Zmień nazwę" onclick="event.stopPropagation(); rename('${esc(s.host)}', '${esc(s.label)}')">✎</button>
+        ${s.online ? "" : `<button class="edit" title="Usuń z listy" onclick="event.stopPropagation(); removeStation('${esc(s.host)}')">✕</button>`}
+      </div>
+      <div class="state"><span class="dot" style="background:${color}"></span>${label}${verWarn}</div>
+      ${detail}
+      <div class="meta">${s.versions.length ? "Blender " + esc(s.versions.join(", ")) : ""}${s.frames_done ? " · klatek: " + s.frames_done : ""}</div>
+    </div>`;
+  }).join("");
+}
+
+function toggle(host, selected) { api("select", {hosts: [host], selected}); }
+function selectAll(selected, onlineOnly) {
+  if (onlineOnly) {
+    const hosts = state.stations.filter(s => s.online).map(s => s.host);
+    api("select", {all: true, selected: false}).then(() => api("select", {hosts, selected: true}));
+  } else api("select", {all: true, selected});
+}
+function rename(host, label) {
+  const v = prompt("Nazwa stanowiska (np. Stanowisko 3):", label);
+  if (v !== null) api("station/rename", {host, label: v});
+}
+function removeStation(host) {
+  if (confirm("Usunąć to stanowisko z listy? Pojawi się ponownie, gdy agent się połączy.")) api("station/remove", {host});
+}
+
+// ---------------------------------------------------------------- przesyłanie
+const drop = $("drop"), fileInput = $("file");
+drop.onclick = () => fileInput.click();
+fileInput.onchange = () => fileInput.files[0] && sendFile(fileInput.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && sendFile(e.dataTransfer.files[0]); };
+
+function sendFile(file) {
+  if (!file.name.toLowerCase().endsWith(".blend")) { toast("Wybierz plik .blend"); return; }
+  const us = $("uploadStatus");
+  us.style.display = "block";
+  us.innerHTML = `Przesyłanie <b>${esc(file.name)}</b>… <span id="upPct">0%</span>`;
+  $("jobForm").classList.remove("show");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/upload");
+  xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const p = Math.round(e.loaded * 100 / e.total);
+    $("upPct").textContent = p < 100 ? p + "%" : "– odczytuję ustawienia sceny…";
+  };
+  xhr.onload = () => {
+    let j; try { j = JSON.parse(xhr.responseText); } catch { j = {error: "Błąd serwera"}; }
+    if (xhr.status !== 200) { us.innerHTML = `<span class="error">${esc(j.error)}</span>`; return; }
+    upload = j;
+    const i = j.info;
+    $("jName").value = j.name;
+    if (i) {
+      $("jStart").value = i.start; $("jEnd").value = i.end; $("jStep").value = i.step; $("jFrame").value = i.current; $("jFps").value = i.fps;
+      const engine = {CYCLES: "Cycles", BLENDER_EEVEE: "EEVEE", BLENDER_EEVEE_NEXT: "EEVEE", BLENDER_WORKBENCH: "Workbench"}[i.engine] || i.engine;
+      const frames = Math.floor((i.end - i.start) / i.step) + 1;
+      us.innerHTML = `<b>${esc(file.name)}</b> – silnik ${esc(engine)}, ${Math.round(i.res_x * i.res_pct / 100)}×${Math.round(i.res_y * i.res_pct / 100)} px,
+        klatki ${i.start}–${i.end} (${frames}), ${i.fps} kl./s, zapisany w Blenderze ${esc(i.version)}.` +
+        (i.camera ? "" : ` <span class="error">Scena nie ma aktywnej kamery – render się nie uda!</span>`) +
+        (["FFMPEG", "AVI_JPEG", "AVI_RAW"].includes(i.format) ? `<br><span class="muted">Plik ma ustawiony zapis do wideo – farma renderuje pojedyncze klatki (obrazy), które potem można złożyć w film.</span>` : "");
+      $("jGpu").checked = false;
+    } else {
+      us.innerHTML = `<b>${esc(file.name)}</b> przesłany. <span class="warn">${esc(j.warning || "")}</span>`;
+    }
+    $("jobForm").classList.add("show");
+    if (i && i.start === i.end) setKind("still"); else setKind(kind);
+    updateStartHint();
+  };
+  xhr.onerror = () => { us.innerHTML = `<span class="error">Nie udało się przesłać pliku.</span>`; };
+  xhr.send(file);
+}
+
+let kind = "anim";
+function setKind(k) {
+  kind = k;
+  $("jobForm").classList.toggle("still", k === "still");
+  document.querySelectorAll("#kindSeg button").forEach(b => b.classList.toggle("on", b.dataset.kind === k));
+  drawGridPreview();
+}
+
+// Ten sam algorytm co auto_grid() na serwerze - tylko do podpowiedzi w formularzu.
+function autoGrid(W, H, stations) {
+  const n = Math.max(4, Math.min(64, stations * 3));
+  const cols = Math.max(1, Math.round(Math.sqrt(n * W / H)));
+  return [cols, Math.ceil(n / cols)];
+}
+function drawGridPreview() {
+  const i = upload && upload.info;
+  if (!i || !state) { $("gridHint").textContent = ""; return; }
+  const W = Math.floor(i.res_x * i.res_pct / 100), H = Math.floor(i.res_y * i.res_pct / 100);
+  const n = state.stations.filter(s => s.selected && s.online).length || 1;
+  const [c, r] = $("jGrid").value === "auto" ? autoGrid(W, H, n) : $("jGrid").value.split("x").map(Number);
+  $("gridHint").innerHTML = `Obraz ${W}×${H} px → <b>${c * r} kafelków</b> po ok. ${Math.round(W / c)}×${Math.round(H / r)} px
+    (${c} kolumn × ${r} wierszy). Więcej kafelków = równiejszy podział pracy, ale każdy kafelek to osobne uruchomienie Blendera.
+    Dla spójnego szumu wszystkie stanowiska powinny renderować tym samym urządzeniem (CPU albo GPU).`;
+}
+
+function resetUpload() {
+  upload = null; fileInput.value = "";
+  $("jobForm").classList.remove("show"); $("uploadStatus").style.display = "none";
+}
+
+function updateStartHint() {
+  if (!state) return;
+  const n = state.stations.filter(s => s.selected && s.online).length;
+  $("startHint").innerHTML = n ? `Renderować będzie ${n} stanowisk(o).` :
+    `<span class="warn">Nie zaznaczono żadnego włączonego stanowiska – zadanie poczeka w kolejce.</span>`;
+}
+
+async function createJob() {
+  if (!upload) return;
+  $("startBtn").disabled = true;
+  try {
+    const grid = $("jGrid").value === "auto" ? [0, 0] : $("jGrid").value.split("x").map(Number);
+    await api("job/create", {
+      upload_id: upload.upload_id, kind, name: $("jName").value, start: +$("jStart").value, end: +$("jEnd").value,
+      step: +$("jStep").value, format: $("jFormat").value, use_gpu: $("jGpu").checked,
+      fps: +$("jFps").value, make_video: $("jVideo").checked,
+      frame: +$("jFrame").value, cols: grid[0], rows: grid[1], overlap: +$("jOverlap").value,
+    });
+    toast("Zadanie dodane do kolejki");
+    resetUpload();
+  } finally { $("startBtn").disabled = false; }
+}
+
+// --------------------------------------------------------------------- zadania
+const JOB_STATUS = { running: ["W toku", "var(--busy)"], done: ["Gotowe", "var(--ok)"],
+  failed: ["Zakończone z błędami", "var(--err)"], cancelled: ["Anulowane", "var(--off)"],
+  stitching: ["Sklejanie obrazu", "var(--warn)"] };
+
+function renderJobs() {
+  const el = $("jobs");
+  if (!state.jobs.length) { el.innerHTML = `<div class="empty">Brak zadań. Prześlij plik .blend powyżej.</div>`; return; }
+  const activeStations = state.stations.filter(s => s.selected && s.online).length || 1;
+  el.innerHTML = state.jobs.map(j => {
+    const c = j.counts, [label, color] = JOB_STATUS[j.status] || [j.status, "var(--muted)"];
+    const still = j.kind === "still";
+    const pct = x => (x * 100 / j.total).toFixed(2);
+    const remaining = c.pending + c.rendering;
+    const eta = j.status === "running" && j.avg_time ? fmtTime(remaining * j.avg_time / activeStations) : null;
+    const elapsed = (j.finished || Date.now() / 1000) - j.created;
+    const doneFrames = Object.entries(j.frames).filter(([, f]) => f.s === "done").map(([k]) => +k);
+    const shown = previewFrame[j.id] ?? (doneFrames.length ? Math.max(...doneFrames) : null);
+    const canPreview = [".png", ".jpg"].includes(j.ext);
+    const open = openJobs.has(j.id);
+    const frameMap = Object.entries(j.frames).sort((a, b) => a[0] - b[0]).map(([k, f]) => {
+      const st = state.stations.find(s => s.host === f.a);
+      const tip = `Klatka ${k}` + (f.a ? ` · ${st ? st.label : f.a}` : "") + (f.t ? ` · ${fmtTime(f.t)}` : "") + (f.err ? `\n${f.err}` : "");
+      return `<div class="fr ${f.s}" title="${esc(tip)}" ${f.s === "done" ? `onclick="showFrame('${j.id}', ${k})"` : ""}></div>`;
+    }).join("");
+    return `<div class="job">
+      <div class="head">
+        <span class="title">${esc(j.name)}</span>
+        <span class="pill" style="background:${color}">${label}</span>
+        <span class="muted small">${still ? `obraz ${j.W}×${j.H}, klatka ${j.frame}, ${j.cols}×${j.rows} kafelków` : `klatki ${j.start}–${j.end}${j.step > 1 ? " co " + j.step : ""}`} · ${j.format} · Blender ${esc(j.version)}${j.use_gpu ? " · GPU" : ""}</span>
+        <div class="actions">
+          ${j.status === "running" ? `<button class="danger" onclick="api('job/cancel', {id:'${j.id}'})">Anuluj</button>` : ""}
+          ${j.status === "cancelled" || j.status === "failed" ? `<button onclick="api('job/resume', {id:'${j.id}'})">${j.status === "failed" ? "Ponów błędne" : "Wznów"}</button>` : ""}
+          ${c.done ? `<a class="btn" href="/api/job/zip?id=${j.id}">Pobierz ZIP</a>` : ""}
+          <button onclick="api('job/open_folder', {id:'${j.id}'})">Otwórz folder</button>
+          ${!["running", "stitching"].includes(j.status) && j.video?.s !== "encoding" ? `<button class="danger" onclick="if(confirm('Usunąć zadanie i wszystkie wyrenderowane klatki?')) api('job/delete', {id:'${j.id}'})">Usuń</button>` : ""}
+        </div>
+      </div>
+      <div class="bar big" style="margin-top:10px">
+        <div class="done" style="width:${pct(c.done)}%"></div><div class="rend" style="width:${pct(c.rendering)}%"></div><div class="fail" style="width:${pct(c.failed)}%"></div>
+      </div>
+      <div class="stats">
+        <span><b>${c.done}</b> / ${j.total} ${still ? "kafelków" : "klatek"} gotowych</span>
+        ${c.rendering ? `<span>${c.rendering} w trakcie</span>` : ""}
+        ${c.failed ? `<span class="error">${c.failed} z błędem</span>` : ""}
+        <span>śr. czas ${still ? "kafelka" : "klatki"}: ${fmtTime(j.avg_time)}</span>
+        <span>${j.finished ? "trwało" : "trwa"}: ${fmtTime(elapsed)}</span>
+        ${eta ? `<span>pozostało ok. <b>${eta}</b></span>` : ""}
+      </div>
+      ${j.error ? `<div class="error small" style="margin-top:6px">${esc(j.error)}</div>` : ""}
+      ${still ? renderStill(j) : renderVideo(j)}
+      ${still ? "" : `<details ${open ? "open" : ""} ontoggle="this.open ? openJobs.add('${j.id}') : openJobs.delete('${j.id}')">
+        <summary>Klatki i podgląd</summary>
+        <div class="frames">${frameMap}</div>
+        ${shown != null ? `<div class="preview">
+          ${canPreview ? `<img src="/api/job/frame?id=${j.id}&frame=${shown}&v=${j.frames[shown]?.t}" alt="">` : `<span class="muted">Podgląd niedostępny dla formatu ${j.format}.</span>`}
+          <div class="small muted">Klatka ${shown}<br>Kliknij zielony kwadrat, aby zobaczyć inną klatkę.</div></div>` : ""}
+      </details>`}
+    </div>`;
+  }).join("");
+}
+
+// Film złożony z klatek animacji (Blender na komputerze nauczyciela, MP4 H.264).
+function renderVideo(j) {
+  const v = j.video, fps = j.fps ? +(+j.fps).toFixed(3) : 24;
+  const canMake = j.status !== "running" && j.counts.done >= 2 && v?.s !== "encoding";
+  let html = "";
+  if (v?.s === "encoding") html = `<span class="warn">Składanie filmu (${+(+v.fps).toFixed(3)} kl./s)…</span>`;
+  else if (v?.s === "done") html = `<b>Film MP4</b> <span class="muted">${v.size < 1048576 ? Math.ceil(v.size / 1024) + " KB" : (v.size / 1048576).toFixed(1) + " MB"} · ${v.frames} klatek · ${+(+v.fps).toFixed(3)} kl./s · ${fmtTime(v.frames / v.fps)}</span>
+      <a class="btn" href="/api/job/video_file?id=${j.id}" target="_blank">Odtwórz</a>
+      <a class="btn" href="/api/job/video_file?id=${j.id}&download=1">Pobierz film</a>`;
+  else if (v?.s === "failed") html = `<span class="error">${esc(v.error)}</span>`;
+  else if (j.status === "running" && j.make_video) html = `<span class="muted">Film zostanie złożony automatycznie po wyrenderowaniu wszystkich klatek.</span>`;
+  if (canMake) html += ` <button onclick="makeVideo('${j.id}', ${fps})">${v ? "Złóż film ponownie" : "Złóż film"}</button>`;
+  return html ? `<div class="video row small" style="margin-top:8px; gap:8px; align-items:center; flex-wrap:wrap">🎬 ${html}</div>` : "";
+}
+function makeVideo(id, fps) {
+  const v = prompt("Ile klatek na sekundę ma mieć film?", fps);
+  if (v === null) return;
+  if (!(+v > 0)) { toast("Podaj liczbę większą od zera"); return; }
+  api("job/video", {id, fps: +v}).then(() => toast("Składam film…"));
+}
+
+// Obraz składany na żywo: każdy gotowy kafelek pojawia się na swoim miejscu.
+function renderStill(j) {
+  const pc = (v, of) => (v * 100 / of).toFixed(4) + "%";
+  if (j.status === "done" && [".png", ".jpg"].includes(j.ext)) {
+    return `<div class="preview"><div class="canvas final"><img class="full" src="/api/job/frame?id=${j.id}&frame=${j.frame}&v=${j.finished}" alt=""></div>
+      <div class="small muted">Gotowy obraz sklejony z ${j.total} kafelków.</div></div>`;
+  }
+  const tiles = j.tiles.map((t, k) => {
+    const f = j.frames[k], w = t.x1 - t.x0, h = t.y1 - t.y0;
+    const st = state.stations.find(s => s.host === f.a);
+    const tip = `Kafelek ${k + 1}` + (f.a ? ` · ${st ? st.label : f.a}` : "") + (f.t ? ` · ${fmtTime(f.t)}` : "") + (f.err ? `\n${f.err}` : "");
+    let inner = "";
+    if (f.s === "done" && j.tile_ext === ".png") {
+      inner = `<img src="/api/job/tile?id=${j.id}&key=${k}&v=${f.t}" style="width:${pc(t.px1 - t.px0, w)};height:${pc(t.py1 - t.py0, h)};
+        left:-${pc(t.x0 - t.px0, w)};bottom:-${pc(t.y0 - t.py0, h)}" alt="">`;
+    } else if (f.s === "rendering") {
+      inner = `<div class="who">${esc(st ? st.label : f.a || "")}</div>`;
+    }
+    return `<div class="tile ${f.s}" title="${esc(tip)}" style="left:${pc(t.x0, j.W)};bottom:${pc(t.y0, j.H)};width:${pc(w, j.W)};height:${pc(h, j.H)}">${inner}</div>`;
+  }).join("");
+  return `<div class="preview"><div class="canvas" style="aspect-ratio:${j.W}/${j.H}">${tiles}</div>
+    <div class="small muted">Niebieskie pola są właśnie renderowane.<br>Po ukończeniu wszystkich kafelków<br>komputer nauczyciela sklei obraz.</div></div>`;
+}
+
+function showFrame(jobId, frame) { previewFrame[jobId] = frame; renderJobs(); }
+
+// ------------------------------------------------------------------ ustawienia
+function renderSettings() {
+  const s = state;
+  const addr = s.addresses[0] || "ADRES-TEGO-KOMPUTERA";
+  $("serverInfo").textContent = `Serwer: ${s.addresses.join(", ") || s.master_host} : ${s.port}`;
+  $("installCmd").textContent = `irm "http://${addr}:${s.port}/install.ps1?token=${s.token}" | iex`;
+  const opts = new Set([s.target_version, s.update.latest, ...s.local_blenders, ...s.stations.flatMap(x => x.versions)].filter(Boolean));
+  const sel = $("targetVersion");
+  const html = [...opts].sort((a, b) => b.localeCompare(a, undefined, {numeric: true})).map(v =>
+    `<option value="${esc(v)}" ${v === s.target_version ? "selected" : ""}>Blender ${esc(v)}${v === s.update.latest ? " (najnowsza)" : ""}</option>`).join("")
+    || `<option>— nieustalona —</option>`;
+  if (document.activeElement !== sel && sel.innerHTML !== html) sel.innerHTML = html;
+  $("autoUpdate").checked = s.auto_update;
+  const u = s.update;
+  $("versionInfo").innerHTML = u.error ? `<span class="warn">Nie udało się sprawdzić blender.org: ${esc(u.error)}</span>`
+    : u.checked ? `Sprawdzono ${new Date(u.checked * 1000).toLocaleString("pl-PL")} · najnowsza: ${esc(u.latest)}` : "Sprawdzanie wersji…";
+  const p = s.package;
+  $("packageInfo").innerHTML = !p.version ? "" :
+    p.status === "downloading" ? `Pobieram Blendera ${esc(p.version)} z blender.org… ${p.progress}%` :
+    p.status === "ready" ? `<span style="color:var(--ok)">Paczka Blender ${esc(p.version)} gotowa – stanowiska pobiorą ją z tego komputera.</span>` :
+    p.status === "error" ? `<span class="error">Błąd pobierania Blendera: ${esc(p.error)}</span>` : "";
+}
+
+function renderApp() {
+  const a = state.app;
+  $("appAuto").checked = a.auto;
+  const short = c => c ? c.slice(0, 7) : "nieznana";
+  const when = a.remote_date ? new Date(a.remote_date).toLocaleString("pl-PL") : "";
+  const parts = [`Zainstalowana wersja: <b>${esc(short(a.commit))}</b>`];
+  if (a.status === "checking") parts.push("Sprawdzam GitHub…");
+  else if (a.status === "error") parts.push(`<span class="warn">${esc(a.error)}</span>`);
+  else if (a.status === "current") parts.push(`<span style="color:var(--ok)">Aplikacja jest aktualna.</span>`);
+  else if (a.status === "ready") parts.push(`<span class="warn">Dostępna aktualizacja ${esc(short(a.remote))} z ${esc(when)}: „${esc(a.remote_message)}” (${a.changed.length} plików).</span>` +
+      (a.auto && a.launcher ? " Zainstaluje się sama, gdy farma skończy pracę." : ""));
+  else if (a.status === "installed") parts.push(a.launcher ? "Aktualizacja zainstalowana – serwer uruchamia się ponownie…"
+      : `<span class="warn">Aktualizacja zainstalowana. Zamknij i uruchom ponownie serwer.</span>`);
+  if (a.checked) parts.push(`Sprawdzono ${new Date(a.checked * 1000).toLocaleString("pl-PL")}.`);
+  $("appInfo").innerHTML = parts.join(" · ");
+  $("appInstall").style.display = a.status === "ready" ? "" : "none";
+}
+function installApp() {
+  if (!confirm("Zainstalować aktualizację aplikacji? Serwer uruchomi się ponownie (zajmie to kilka sekund).")) return;
+  api("app_update", {action: "install"}).then(r => toast(r.restart ? "Instaluję – serwer zaraz wróci" : "Zainstalowano – uruchom serwer ponownie"));
+}
+
+function setTarget(v) {
+  if (confirm(`Ustawić Blender ${v} jako wersję dla wszystkich stanowisk? Stanowiska pobiorą ją automatycznie.`))
+    api("settings", {target_version: v, auto_update: false});
+  else renderSettings();
+}
+
+function makeInstaller() {
+  api("station_installer", {}).then(() => toast("Instalator gotowy – otwieram folder z plikiem"));
+}
+function copyCmd() { navigator.clipboard.writeText($("installCmd").textContent).then(() => toast("Skopiowano")); }
+
+// ---------------------------------------------------------------------- pętla
+async function refresh() {
+  try {
+    const r = await fetch("/api/state");
+    state = await r.json();
+    renderStations(); renderJobs(); renderSettings(); renderApp(); updateStartHint();
+    if (upload && kind === "still" && document.activeElement !== $("jGrid")) drawGridPreview();
+  } catch (e) { $("serverInfo").textContent = "Brak połączenia z serwerem…"; }
+}
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Dane farmy (zadania, ustawienia z tokenem, paczki Blendera) - nigdy do repozytorium
+data/
+Instalator stanowiska/
+__pycache__/
+*.pyc
+*.part
+*.old
+.claude/
