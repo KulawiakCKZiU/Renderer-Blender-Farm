@@ -7,6 +7,7 @@ potrzebny jest tylko na komputerze nauczyciela (TCP 8765, UDP 50506).
 Panel sterowania jest dostępny wyłącznie z komputera nauczyciela (localhost).
 """
 import hmac
+import html
 import json
 import os
 import re
@@ -522,7 +523,13 @@ STATION_PAGE = """<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8">
 main{max-width:560px;margin:auto;background:#fff;border-radius:12px;padding:28px 32px;box-shadow:0 2px 10px #0001}
 h1{font-size:22px;margin:0 0 12px}.btn{display:inline-block;background:#ea7600;color:#fff;text-decoration:none;
 padding:12px 22px;border-radius:8px;font-weight:600;font-size:16px;margin:8px 0 14px}.btn:hover{background:#c96500}
-ol{padding-left:20px;line-height:1.6}.muted{color:#6b7280;font-size:14px}</style></head>
+ol{padding-left:20px;line-height:1.6}.muted{color:#6b7280;font-size:14px}
+h2{font-size:17px;margin:26px 0 6px;padding-top:18px;border-top:1px solid #e5e7eb}
+textarea{width:100%;box-sizing:border-box;font-family:Consolas,monospace;font-size:13px;padding:8px;border:1px solid #d1d5db;border-radius:6px;resize:none}
+.btn2{margin-top:6px;padding:8px 16px;border-radius:6px;border:1px solid #9ca3af;background:#fff;font-size:14px;cursor:pointer}
+#ok{color:#15803d;font-size:14px}</style>
+<script>function copyCmd(){var t=document.getElementById("cmd");t.select();
+try{document.execCommand("copy");document.getElementById("ok").textContent="Skopiowano";}catch(e){}}</script></head>
 <body><main><h1>Farma renderująca – dodawanie stanowiska</h1>__CONTENT__</main></body></html>"""
 
 
@@ -812,7 +819,7 @@ class Handler(BaseHTTPRequestHandler):
         q = self.query()
         if not self.token_ok(q.get("token")):
             return self.send_error_json(403, "Zły token")
-        host = self.headers.get("Host") or "%s:%d" % (lan_addresses()[0], settings["port"])
+        host = self.safe_host()
         with open(os.path.join(fc.HERE, "install_agent.ps1"), encoding="utf-8") as f:
             script = f.read()
         script = script.replace("__MASTER_URL__", "http://" + host).replace("__TOKEN__", settings["token"])
@@ -1080,7 +1087,18 @@ class Handler(BaseHTTPRequestHandler):
             '<ol><li>Jeśli przeglądarka ostrzeże, że plik jest rzadko pobierany, wybierz <b>Zachowaj</b>.</li>'
             '<li>Jeśli pojawi się „System Windows ochronił komputer”, kliknij <b>Więcej informacji → Uruchom mimo to</b>.</li>'
             '<li>Po instalacji stanowisko pojawi się w panelu nauczyciela. Plik można potem usunąć.</li></ol>'
-            '<p class="muted">Pobieranie będzie dostępne jeszcze przez ok. %d min.</p>' % left) if open_ else (
+            '<h2>Windows zablokował instalator?</h2>'
+            '<p>Komunikat „Funkcja Inteligentna kontrola aplikacji zablokowała aplikację” oznacza, że ten komputer '
+            'nie uruchamia programów bez płatnego podpisu wydawcy. Zainstaluj stanowisko poleceniem:</p>'
+            '<ol><li>Kliknij <b>prawym przyciskiem</b> przycisk Start i wybierz <b>Terminal (administrator)</b> '
+            'albo <b>Windows PowerShell (administrator)</b>. Zgódź się na zmiany (<b>Tak</b>).</li>'
+            '<li>Kliknij <b>Kopiuj polecenie</b> poniżej.</li>'
+            '<li>W oknie terminala kliknij <b>prawym przyciskiem myszy</b> (wkleja polecenie) i naciśnij <b>Enter</b>.</li>'
+            '<li>Poczekaj na napis <b>Gotowe!</b> i zamknij okno.</li></ol>'
+            '<textarea id="cmd" readonly rows="2">%s</textarea>'
+            '<button class="btn2" onclick="copyCmd()">Kopiuj polecenie</button> <span id="ok"></span>'
+            '<p class="muted">Pobieranie będzie dostępne jeszcze przez ok. %d min.</p>'
+            % (html.escape(self.install_command()), left)) if open_ else (
             '<p><b>Pobieranie instalatora jest teraz wyłączone.</b></p>'
             '<p>Nauczyciel może je włączyć w panelu farmy: <i>Ustawienia i instalacja → Pobieranie przez sieć</i>. '
             'Potem odśwież tę stronę.</p>'))
@@ -1091,6 +1109,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+    def safe_host(self):
+        """Adres serwera, pod którym klient nas widzi (nagłówek Host - tylko bezpieczne znaki)."""
+        host = self.headers.get("Host") or ""
+        if not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]+", host):
+            host = "%s:%d" % ((lan_addresses() or ["127.0.0.1"])[0], settings["port"])
+        return host
+
+    def install_command(self):
+        host = self.safe_host()
+        return 'irm "http://%s/install.ps1?token=%s" | iex' % (host, settings["token"])
 
     def station_download(self):
         if not enroll_open():

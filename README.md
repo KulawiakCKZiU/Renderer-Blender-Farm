@@ -143,6 +143,7 @@ Gotowe klatki i obrazy leżą w `data\jobs\<zadanie>\frames`.
 | Klatki z błędem | `data\jobs\<zadanie>\errors.log` – ostatnie linie z Blendera |
 | „Sklejanie nie powiodło się” | Czy na komputerze nauczyciela jest Blender (zainstaluj tam agenta). *Ponów błędne* ponawia samo sklejanie |
 | „Port 8765 jest zajęty” przy starcie | Inny program używa tego portu. Zamknij go albo zmień `"port"` w `data\settings.json`. Aplikacja wtedy sama poprawi zaporę, ale trzeba utworzyć nowy instalator i uruchomić go na stanowiskach |
+| „Inteligentna kontrola aplikacji zablokowała aplikację” | Windows 11 na tym stanowisku nie uruchamia programów bez płatnego podpisu wydawcy. Na stronie pobierania (adres z panelu) jest sekcja *Windows zablokował instalator?* z poleceniem do wklejenia w Terminalu (administrator). Sam agent działa normalnie, bo Python i Blender mają podpisy |
 | Instalator nie znajduje komputera nauczyciela | Czy na komputerze nauczyciela działa aplikacja (ikona w zasobniku); czy oba komputery są w tej samej sieci |
 | „Składanie filmu nie powiodło się” | Czy na komputerze nauczyciela jest Blender. *Złóż film ponownie* próbuje jeszcze raz |
 | Usunięcie agenta | `Unregister-ScheduledTask BlenderFarmAgent` i usunięcie `C:\ProgramData\BlenderFarm` |
