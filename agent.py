@@ -7,6 +7,7 @@ pobiera z niego właściwą wersję Blendera, pliki .blend oraz nowe wersje same
 Ręczne uruchomienie (test):  python agent.py [--master http://ADRES:8765] [--token TOKEN]
 """
 import argparse
+import base64
 import ctypes
 import json
 import os
@@ -30,6 +31,22 @@ BLENDER_DIR = os.path.join(BASE, "blender")
 CACHE_DIR = os.path.join(BASE, "cache")
 WORK_DIR = os.path.join(BASE, "work")
 LOG_PATH = os.path.join(BASE, "agent.log")
+INSTALL_DIR = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "BlenderFarm")   # jak w install_agent.ps1
+TASK_NAME = "BlenderFarmAgent"
+# Sprzątanie po odinstalowaniu (uruchamiane po zamknięciu agenta, konto SYSTEM).
+UNINSTALL_SCRIPT = r"""
+Start-Sleep -Seconds 3
+$base = '__BASE__'
+Unregister-ScheduledTask -TaskName '""" + TASK_NAME + r"""' -Confirm:$false -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object {
+    ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) -or
+    ($_.CommandLine -and $_.CommandLine.IndexOf($base + '\agent.py', [StringComparison]::OrdinalIgnoreCase) -ge 0)
+} | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
+for ($i = 0; $i -lt 15 -and (Test-Path $base); $i++) {
+    Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $base) { Start-Sleep -Seconds 2 }
+}
+"""
 POLL_INTERVAL = 2.0
 LOCK_PORT = 50507          # zajęty port = agent już działa (jedna instancja)
 MAX_CACHED_BLENDS = 5
@@ -231,6 +248,32 @@ class Agent:
                          creationflags=fc.CREATE_NO_WINDOW | 0x00000008)  # DETACHED_PROCESS
         os._exit(0)
 
+    # ------------------------------------------------------- odinstalowanie
+    def uninstall(self):
+        """Polecenie nauczyciela: usuń agenta z tego komputera (zadanie harmonogramu, pliki, Blendera).
+
+        Działający proces nie skasuje własnego folderu, więc sprzątanie robi osobny PowerShell,
+        uruchomiony już po zamknięciu agenta. Python zostaje - mógł być potrzebny do czegoś innego.
+        """
+        log("Odinstalowywanie agenta na polecenie nauczyciela")
+        self.cancel_current()
+        try:
+            self.post_json("/api/agent/uninstalled", {"host": HOST}, timeout=10)
+        except Exception as e:
+            log("Nie udało się powiadomić serwera:", repr(e))
+
+        installed = os.path.normcase(os.path.abspath(BASE)) == os.path.normcase(INSTALL_DIR)
+        if not installed:
+            # Agent uruchomiony ręcznie z innego folderu (np. folderu z kodem) - tylko się wyłącz, nic nie kasuj.
+            log("Agent nie działa z %s - pomijam usuwanie plików" % INSTALL_DIR)
+            os._exit(0)
+        script = UNINSTALL_SCRIPT.replace("__BASE__", INSTALL_DIR.replace("'", "''"))
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                          "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()],
+                         cwd=os.environ.get("SystemRoot", "C:\\Windows"),
+                         creationflags=fc.CREATE_NO_WINDOW | 0x00000008 | 0x00000200)  # DETACHED, NEW_PROCESS_GROUP
+        os._exit(0)
+
     # ------------------------------------------------------------ rendering
     def blend_path(self, task):
         os.makedirs(os.path.join(CACHE_DIR, "blends"), exist_ok=True)
@@ -348,6 +391,8 @@ class Agent:
                "protocol": fc.PROTOCOL_VERSION}
         sent_task = msg["task"]
         reply = self.post_json("/api/agent/poll", msg)
+        if reply.get("uninstall"):
+            self.uninstall()      # nie wraca
 
         if reply.get("cancel") and sent_task and self.task and \
                 (self.task["job"], self.task.get("key")) == (sent_task["job"], sent_task["key"]):

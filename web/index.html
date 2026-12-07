@@ -283,9 +283,13 @@ function renderStations() {
         <span class="name">${esc(s.label)}</span>
         ${s.is_master ? '<span class="badge">nauczyciel</span>' : ""}
         <button class="edit" title="Zmień nazwę" onclick="event.stopPropagation(); rename('${esc(s.host)}', '${esc(s.label)}')">✎</button>
+        ${s.uninstall ? "" : `<button class="edit" title="Odinstaluj agenta z tego komputera" onclick="event.stopPropagation(); uninstallAgent('${esc(s.host)}', '${esc(s.label)}', ${s.is_master})">🗑</button>`}
         ${s.online ? "" : `<button class="edit" title="Usuń z listy" onclick="event.stopPropagation(); removeStation('${esc(s.host)}')">✕</button>`}
       </div>
-      <div class="state"><span class="dot" style="background:${color}"></span>${label}${verWarn}</div>
+      ${s.uninstall
+        ? `<div class="state"><span class="dot" style="background:var(--warn)"></span>${s.online ? "Odinstalowywanie…" : "Odinstaluje się po włączeniu"}
+             <button class="edit" title="Nie odinstalowuj" onclick="event.stopPropagation(); cancelUninstall('${esc(s.host)}')">anuluj</button></div>`
+        : `<div class="state"><span class="dot" style="background:${color}"></span>${label}${verWarn}</div>`}
       ${detail}
       <div class="meta">${s.versions.length ? "Blender " + esc(s.versions.join(", ")) : ""}${s.frames_done ? " · klatek: " + s.frames_done : ""}</div>
     </div>`;
@@ -306,6 +310,13 @@ function rename(host, label) {
 function removeStation(host) {
   if (confirm("Usunąć to stanowisko z listy? Pojawi się ponownie, gdy agent się połączy.")) api("station/remove", {host});
 }
+function uninstallAgent(host, label, isMaster) {
+  const extra = isMaster ? "\n\nTo komputer nauczyciela – bez agenta nie będzie sklejania obrazów ani składania filmów." : "";
+  if (confirm(`Odinstalować agenta z komputera „${label}”?\n\nZ komputera zostaną usunięte: agent farmy, jego uruchamianie przy starcie i pobrany Blender ` +
+              `(Python zostaje). Jeśli komputer jest wyłączony, agent odinstaluje się po jego włączeniu. Stanowisko zniknie wtedy z listy.${extra}`))
+    api("station/uninstall", {host});
+}
+function cancelUninstall(host) { api("station/uninstall", {host, cancel: true}); }
 
 // ---------------------------------------------------------------- przesyłanie
 const drop = $("drop"), fileInput = $("file");

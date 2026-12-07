@@ -604,6 +604,7 @@ def public_state():
                 "cpu": a.get("cpu", ""), "ip": a.get("ip", ""),
                 "outdated_code": online and a.get("code_hash") != CODE_HASH,
                 "frames_done": a.get("frames_done", 0),
+                "uninstall": bool(settings["stations"][host].get("uninstall")),
             })
         stations.sort(key=lambda s: (not s["is_master"], natural_key(s["label"])))
         job_list = []
@@ -762,6 +763,11 @@ class Handler(BaseHTTPRequestHandler):
             a["last_seen"] = now
             a["ip"] = self.client_address[0]
             a.setdefault("frames_done", prev.get("frames_done", 0))
+            uninstall = bool(settings["stations"][host].get("uninstall"))
+            if uninstall:
+                # Nauczyciel kazał odinstalować agenta. Agent ze starym kodem najpierw się zaktualizuje
+                # (code_hash niżej), a dopiero nowa wersja zrozumie to polecenie.
+                reply["uninstall"] = True
             task = msg.get("task")
             if task:
                 job = jobs.get(task["job"])
@@ -773,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
                 requeue_frames_of(host, "Stanowisko przerwało pracę")
                 # Agent ze starym kodem najpierw się zaktualizuje, dopiero potem dostanie pracę.
                 if (host in settings["selected"] and msg.get("status") == "idle"
-                        and msg.get("code_hash") == CODE_HASH):
+                        and msg.get("code_hash") == CODE_HASH and not uninstall):
                     t = next_task_for(host, set(msg.get("versions", [])))
                     if t:
                         reply["task"] = t
@@ -781,6 +787,19 @@ class Handler(BaseHTTPRequestHandler):
                         a["status"] = "rendering"
                         a["progress"] = None
         self.send_json(reply)
+
+    def agent_uninstalled(self):
+        """Agent potwierdza, że się odinstalowuje - stanowisko znika z listy."""
+        host = self.read_json()["host"]
+        with LOCK:
+            settings["stations"].pop(host, None)
+            if host in settings["selected"]:
+                settings["selected"].remove(host)
+            agents.pop(host, None)
+            requeue_frames_of(host, "Agent odinstalowany")
+            save_settings()
+        fc.log("Odinstalowano agenta ze stanowiska", host)
+        self.send_json({"ok": True})
 
     def agent_blend(self):
         q = self.query()
@@ -903,6 +922,24 @@ class Handler(BaseHTTPRequestHandler):
                 settings["selected"].remove(msg["host"])
             agents.pop(msg["host"], None)
             requeue_frames_of(msg["host"], "Stanowisko usunięte")
+            save_settings()
+        self.send_json({"ok": True})
+
+    def ui_station_uninstall(self):
+        """Zleca odinstalowanie agenta (wykona się, gdy stanowisko połączy się z serwerem) albo je anuluje."""
+        msg = self.read_json()
+        host = msg["host"]
+        with LOCK:
+            st = settings["stations"].get(host)
+            if st is None:
+                return self.send_error_json(404, "Nie ma takiego stanowiska")
+            if msg.get("cancel"):
+                st.pop("uninstall", None)
+            else:
+                st["uninstall"] = True
+                if host in settings["selected"]:
+                    settings["selected"].remove(host)
+                requeue_frames_of(host, "Odinstalowywanie agenta")
             save_settings()
         self.send_json({"ok": True})
 
