@@ -499,6 +499,33 @@ def lan_addresses():
     return sorted(ips)
 
 
+enroll = {"until": 0}   # do kiedy instalator można pobrać przez sieć (strona /stanowisko)
+
+
+def enroll_open():
+    return time.time() < enroll["until"]
+
+
+def build_station_installer():
+    """Aplikacja farmy z dopisanym adresem serwera i tokenem = „Instalator stanowiska.exe”."""
+    src = os.path.join(fc.HERE, LAUNCHER_EXE)
+    if not os.path.isfile(src):
+        return None
+    cfg = {"addresses": lan_addresses(), "port": settings["port"], "token": settings["token"]}
+    with open(src, "rb") as f:
+        return f.read() + STATION_MARKER + json.dumps(cfg).encode()
+
+
+STATION_PAGE = """<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Farma renderująca – stanowisko</title>
+<style>body{font-family:Segoe UI,system-ui,sans-serif;background:#f3f4f6;color:#1f2937;margin:0;padding:40px 16px}
+main{max-width:560px;margin:auto;background:#fff;border-radius:12px;padding:28px 32px;box-shadow:0 2px 10px #0001}
+h1{font-size:22px;margin:0 0 12px}.btn{display:inline-block;background:#ea7600;color:#fff;text-decoration:none;
+padding:12px 22px;border-radius:8px;font-weight:600;font-size:16px;margin:8px 0 14px}.btn:hover{background:#c96500}
+ol{padding-left:20px;line-height:1.6}.muted{color:#6b7280;font-size:14px}</style></head>
+<body><main><h1>Farma renderująca – dodawanie stanowiska</h1>__CONTENT__</main></body></html>"""
+
+
 def safe_filename(name, default):
     """Nazwa pliku tylko z ASCII (nagłówek Content-Disposition nie przyjmie „ł”, „ż” itp.)."""
     name = unicodedata.normalize("NFKD", name.replace("ł", "l").replace("Ł", "L"))
@@ -569,6 +596,7 @@ def public_state():
             "target_version": settings.get("target_version"), "update": dict(update_info),
             "package": dict(package), "stations": stations, "jobs": job_list,
             "local_blenders": sorted(LOCAL_BLENDERS, key=fc.version_key, reverse=True),
+            "enroll_until": enroll["until"] if enroll_open() else 0,
             "app": dict(app_update.state, auto=settings.get("app_auto_update", True), repo=settings.get("app_repo"),
                         commit=settings.get("app_commit"), launcher=UNDER_LAUNCHER),
         }
@@ -653,6 +681,10 @@ class Handler(BaseHTTPRequestHandler):
                 fn = getattr(self, "agent_" + path[len("/api/agent/"):], None)
             elif path == "/install.ps1":
                 fn = self.install_script
+            elif path in ("/stanowisko", "/stanowisko/") or (path == "/" and not self.is_local()):
+                fn = self.station_page        # uczeń wpisuje w przeglądarce sam adres komputera nauczyciela
+            elif path == "/stanowisko/Instalator-stanowiska.exe":
+                fn = self.station_download
             else:
                 if not self.is_local():
                     return self.send_error_json(403, "Panel dostępny tylko z komputera nauczyciela")
@@ -1017,22 +1049,63 @@ class Handler(BaseHTTPRequestHandler):
         """Tworzy „Instalator stanowiska.exe”: aplikacja farmy z dopisanym adresem serwera i tokenem.
         Plik zapisujemy na dysku i pokazujemy w Eksploratorze (pobrany przez przeglądarkę byłby
         blokowany przez SmartScreen jako plik z internetu)."""
-        src = os.path.join(fc.HERE, LAUNCHER_EXE)
-        if not os.path.isfile(src):
+        data = build_station_installer()
+        if data is None:
             return self.send_error_json(404, "Brak pliku %s w folderze farmy" % LAUNCHER_EXE)
-        cfg = {"addresses": lan_addresses(), "port": settings["port"], "token": settings["token"]}
         out_dir = os.path.join(fc.HERE, "Instalator stanowiska")
         os.makedirs(out_dir, exist_ok=True)
         dest = os.path.join(out_dir, "Instalator stanowiska.exe")
-        with open(src, "rb") as f:
-            data = f.read()
         tmp = dest + ".part"
         with open(tmp, "wb") as f:
-            f.write(data + STATION_MARKER + json.dumps(cfg).encode())
+            f.write(data)
         os.replace(tmp, dest)
         if self.read_json().get("show", True):
             subprocess.Popen(["explorer.exe", "/select,", dest])
         self.send_json({"ok": True, "path": dest})
+
+    def ui_enroll(self):
+        """Włącza (na podaną liczbę minut) albo wyłącza pobieranie instalatora przez sieć."""
+        minutes = max(0, min(240, int(self.read_json().get("minutes", 0))))
+        with LOCK:
+            enroll["until"] = time.time() + minutes * 60 if minutes else 0
+        self.send_json({"ok": True})
+
+    # ============================================ strona dla stanowisk (z sieci)
+    def station_page(self):
+        open_ = enroll_open()
+        left = int((enroll["until"] - time.time()) // 60) + 1 if open_ else 0
+        body = STATION_PAGE.replace("__CONTENT__", (
+            '<p>Kliknij, pobierz plik i uruchom go. Gdy Windows zapyta o zgodę, wybierz <b>Tak</b>.</p>'
+            '<a class="btn" href="/stanowisko/Instalator-stanowiska.exe">Pobierz instalator stanowiska</a>'
+            '<ol><li>Jeśli przeglądarka ostrzeże, że plik jest rzadko pobierany, wybierz <b>Zachowaj</b>.</li>'
+            '<li>Jeśli pojawi się „System Windows ochronił komputer”, kliknij <b>Więcej informacji → Uruchom mimo to</b>.</li>'
+            '<li>Po instalacji stanowisko pojawi się w panelu nauczyciela. Plik można potem usunąć.</li></ol>'
+            '<p class="muted">Pobieranie będzie dostępne jeszcze przez ok. %d min.</p>' % left) if open_ else (
+            '<p><b>Pobieranie instalatora jest teraz wyłączone.</b></p>'
+            '<p>Nauczyciel może je włączyć w panelu farmy: <i>Ustawienia i instalacja → Pobieranie przez sieć</i>. '
+            'Potem odśwież tę stronę.</p>'))
+        data = body.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def station_download(self):
+        if not enroll_open():
+            return self.send_error_json(403, "Pobieranie instalatora jest wyłączone – włącz je w panelu nauczyciela.")
+        data = build_station_installer()
+        if data is None:
+            return self.send_error_json(404, "Brak instalatora")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", 'attachment; filename="Instalator stanowiska.exe"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+        fc.log("Pobrano instalator stanowiska:", self.client_address[0])
 
     def ui_settings(self):
         msg = self.read_json()

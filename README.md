@@ -42,16 +42,31 @@ Później wystarczy skrót z pulpitu. Ponowne uruchomienie, gdy farma już dzia�
 
 ### 2. Stanowiska uczniów
 
-1. W panelu, w sekcji **„Ustawienia i instalacja”**, kliknij **Utwórz instalator stanowiska**.
-   Otworzy się folder z plikiem **Instalator stanowiska.exe**.
+**Przez sieć (bez pendrive'a):**
+
+1. W panelu, w sekcji **„Ustawienia i instalacja → Dodawanie stanowisk”**, kliknij **Włącz pobieranie na 30 minut**.
+   Panel pokaże adres tego komputera, np. `http://192.168.10.39:8765`.
+2. Na komputerze ucznia wpisz ten adres w przeglądarce. Kliknij **Pobierz instalator stanowiska** i uruchom pobrany plik.
+   - Jeśli przeglądarka ostrzeże, że plik jest rzadko pobierany, wybierz *Zachowaj*.
+   - Gdy Windows zapyta o zgodę, kliknij *Tak*.
+   - Jeśli pojawi się „System Windows ochronił komputer”, kliknij *Więcej informacji → Uruchom mimo to*.
+3. Po skończeniu kliknij *Wyłącz pobieranie* albo poczekaj, aż wyłączy się samo.
+   Instalator zawiera hasło farmy, dlatego jest dostępny tylko wtedy, gdy na to pozwolisz.
+
+**Przez pendrive:**
+
+1. W panelu kliknij **Utwórz instalator stanowiska**. Otworzy się folder z plikiem **Instalator stanowiska.exe**.
 2. Skopiuj go na pendrive.
 3. Na każdym stanowisku kliknij go dwukrotnie i zgódź się na zmiany (*Tak*).
-   - Jeśli Windows pokaże „System Windows ochronił komputer”, kliknij *Więcej informacji → Uruchom mimo to*.
-   - Instalator sam znajdzie komputer nauczyciela.
-   - W razie potrzeby doinstaluje Pythona (wymaga internetu).
-   - Zainstaluje agenta, który uruchamia się przy starcie Windows i nie usypia komputera podczas renderowania.
-4. Stanowisko pojawi się w panelu po kilku sekundach. Blender pobierze się sam z komputera nauczyciela.
-   Kliknij ✎, aby nadać stanowisku nazwę, np. „Stanowisko 3”.
+
+**Co robi instalator:**
+
+- sam znajduje komputer nauczyciela,
+- w razie potrzeby doinstalowuje Pythona (wymaga internetu),
+- instaluje agenta, który uruchamia się przy starcie Windows i nie usypia komputera podczas renderowania.
+
+Stanowisko pojawi się w panelu po kilku sekundach. Blender pobierze się sam z komputera nauczyciela.
+Kliknij ✎, aby nadać stanowisku nazwę, np. „Stanowisko 3”.
 
 Instalator wystarczy uruchomić raz. Nowe wersje agenta i Blendera stanowiska pobierają same.
 Instalator zawiera hasło (token) farmy, więc nie udostępniaj go poza pracownią.

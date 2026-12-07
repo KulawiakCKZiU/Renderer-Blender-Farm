@@ -202,7 +202,10 @@
       </div>
       <div>
         <b>Dodawanie stanowisk</b>
-        <div class="row"><button class="primary" onclick="makeInstaller()">Utwórz instalator stanowiska</button></div>
+        <div class="small" style="margin-top:6px"><b>Pobieranie przez sieć</b> (bez pendrive'a)</div>
+        <div id="enrollBox"></div>
+        <div class="small" style="margin-top:10px"><b>Przez pendrive</b></div>
+        <div class="row"><button onclick="makeInstaller()">Utwórz instalator stanowiska</button></div>
         <ol class="small" style="margin:6px 0 0 18px; padding:0">
           <li>Skopiuj plik <b>Instalator stanowiska.exe</b> na pendrive.</li>
           <li>Na komputerze ucznia kliknij go dwukrotnie i zgódź się na zmiany (<i>Tak</i>).</li>
@@ -566,6 +569,20 @@ function setTarget(v) {
   else renderSettings();
 }
 
+function renderEnroll() {
+  const until = state.enroll_until, box = $("enrollBox");
+  const urls = (state.addresses.length ? state.addresses : [state.master_host])
+    .map(a => `http://${a}${state.port === 80 ? "" : ":" + state.port}`);
+  const html = until
+    ? `<div class="info small" style="margin:6px 0">Na komputerze ucznia otwórz przeglądarkę i wpisz:
+         <div style="font-size:20px; font-weight:700; margin:6px 0">${urls.map(esc).join("<br>")}</div>
+         Pobierz instalator, uruchom go i kliknij <i>Tak</i>. Pobieranie jest włączone jeszcze przez
+         <b>${Math.max(1, Math.ceil((until - Date.now() / 1000) / 60))} min</b>.</div>
+       <button onclick="api('enroll', {minutes: 0})">Wyłącz pobieranie</button>`
+    : `<div class="row"><button class="primary" onclick="api('enroll', {minutes: 30})">Włącz pobieranie na 30 minut</button></div>
+       <div class="small muted">Instalator zawiera hasło farmy, dlatego można go pobrać tylko wtedy, gdy na to pozwolisz.</div>`;
+  if (box._html !== html) { box.innerHTML = html; box._html = html; }
+}
 function makeInstaller() {
   api("station_installer", {}).then(() => toast("Instalator gotowy – otwieram folder z plikiem"));
 }
@@ -576,7 +593,7 @@ async function refresh() {
   try {
     const r = await fetch("/api/state");
     state = await r.json();
-    renderStations(); renderJobs(); renderSettings(); renderApp(); updateStartHint();
+    renderStations(); renderJobs(); renderSettings(); renderApp(); renderEnroll(); updateStartHint();
     if (upload && kind === "still" && document.activeElement !== $("jGrid")) drawGridPreview();
   } catch (e) { $("serverInfo").textContent = "Brak połączenia z serwerem…"; }
 }
