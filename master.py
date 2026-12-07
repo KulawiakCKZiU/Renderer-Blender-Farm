@@ -676,7 +676,7 @@ class Handler(BaseHTTPRequestHandler):
         msg = self.read_json()
         host = msg["host"]
         now = time.time()
-        reply = {"code_hash": CODE_HASH, "needed_versions": needed_versions(),
+        reply = {"code_hash": CODE_HASH, "agent_files": fc.AGENT_FILES, "needed_versions": needed_versions(),
                  "target_version": settings.get("target_version"),
                  "packages": available_packages()}
         with LOCK:

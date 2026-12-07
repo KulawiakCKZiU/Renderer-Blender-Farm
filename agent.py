@@ -206,21 +206,24 @@ class Agent:
             self.cleanup_blenders(set(needed))
 
     # ------------------------------------------------------ samoaktualizacja
-    def self_update(self, expected):
+    def self_update(self, expected, files=None):
+        # Lista plików przychodzi z serwera - nowa wersja może mieć pliki, których ta wersja nie zna.
+        files = [f for f in (files or fc.AGENT_FILES)
+                 if re.fullmatch(r"[A-Za-z0-9_\-]+\.(py|json|txt)", f)] or fc.AGENT_FILES
         log("Aktualizacja agenta do", expected)
         tmp = os.path.join(BASE, "update.tmp")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
-        for name in fc.AGENT_FILES:
+        for name in files:
             self.download("/api/agent/file", os.path.join(tmp, name), {"name": name})
         import hashlib
         h = hashlib.sha256()
-        for name in fc.AGENT_FILES:
+        for name in files:
             with open(os.path.join(tmp, name), "rb") as f:
                 h.update(name.encode() + b"\0" + f.read())
         if h.hexdigest()[:16] != expected:
             raise RuntimeError("pobrane pliki agenta się nie zgadzają")
-        for name in fc.AGENT_FILES:
+        for name in files:
             os.replace(os.path.join(tmp, name), os.path.join(BASE, name))
         shutil.rmtree(tmp, ignore_errors=True)
         log("Restart agenta po aktualizacji")
@@ -360,7 +363,7 @@ class Agent:
         self.handle_versions(reply)
         if reply.get("code_hash") and reply["code_hash"] != self.code_hash and not self.task and not self.installing:
             try:
-                self.self_update(reply["code_hash"])
+                self.self_update(reply["code_hash"], reply.get("agent_files"))
             except Exception as e:
                 log("Nie udało się zaktualizować agenta:", repr(e))
 
