@@ -86,6 +86,12 @@ def check(settings):
         if missing:
             raise RuntimeError("W repozytorium brakuje plików: " + ", ".join(missing))
         changed = sorted(rel for rel, content in files.items() if _digest(content) != _local_digest(rel))
+        if changed and os.path.isdir(os.path.join(fc.HERE, ".git")):
+            # Folder, w którym powstaje kod (repozytorium git): nie nadpisuj zmian, które
+            # mogły jeszcze nie trafić na GitHub. Aktualizacja idzie tu przez git.
+            _pending.clear()
+            state.update(status="dev", changed=changed)
+            return False
         _pending.clear()
         _pending.update({rel: files[rel] for rel in changed})
         _pending["__sha__"] = sha.encode()

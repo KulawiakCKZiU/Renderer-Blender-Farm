@@ -546,6 +546,7 @@ function renderApp() {
   if (a.status === "checking") parts.push("Sprawdzam GitHub…");
   else if (a.status === "error") parts.push(`<span class="warn">${esc(a.error)}</span>`);
   else if (a.status === "current") parts.push(`<span style="color:var(--ok)">Aplikacja jest aktualna.</span>`);
+  else if (a.status === "dev") parts.push(`Ten folder to kopia robocza (git) – różni się od GitHuba w ${a.changed.length} plikach. Aktualizacje nie nadpisują jej automatycznie.`);
   else if (a.status === "ready") parts.push(`<span class="warn">Dostępna aktualizacja ${esc(short(a.remote))} z ${esc(when)}: „${esc(a.remote_message)}” (${a.changed.length} plików).</span>` +
       (a.auto && a.launcher ? " Zainstaluje się sama, gdy farma skończy pracę." : ""));
   else if (a.status === "installed") parts.push(a.launcher ? "Aktualizacja zainstalowana – serwer uruchamia się ponownie…"
