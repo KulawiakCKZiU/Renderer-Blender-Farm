@@ -37,17 +37,48 @@ function Install-BlenderFarmAgent {
         if ($cmd -and $cmd.Source -notlike '*WindowsApps*') { $candidates += $cmd.Source }
         return $candidates | Select-Object -First 1
     }
+    $ProgressPreference = 'SilentlyContinue'   # pasek postepu bardzo spowalnia pobieranie
     $pythonw = Find-Pythonw
     if (-not $pythonw) {
-        Write-Host 'Nie znaleziono Pythona - instaluje go przez winget (dla wszystkich uzytkownikow)...'
-        if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-            Write-Host 'Brak programu winget. Zainstaluj Pythona recznie z python.org (opcja "Install for all users") i uruchom instalator ponownie.' -ForegroundColor Red
-            return
+        Write-Host 'Nie znaleziono Pythona - instaluje go (dla wszystkich uzytkownikow)...'
+        $setup = Join-Path $env:TEMP 'farma-python-setup.exe'
+        $sources = @(
+            @{ Name = 'komputer nauczyciela'; Url = "$MasterUrl/api/agent/python_installer"; Headers = @{ 'X-Farm-Token' = $Token } },
+            @{ Name = 'python.org'; Url = '__PYTHON_URL__'; Headers = @{} }
+        )
+        $ok = $false
+        foreach ($src in $sources) {
+            try {
+                Write-Host "  Pobieram instalator Pythona: $($src.Name)..."
+                Invoke-WebRequest -UseBasicParsing -Uri $src.Url -Headers $src.Headers -OutFile $setup
+                # Uruchamiamy tylko instalator podpisany przez Python Software Foundation.
+                $sig = Get-AuthenticodeSignature $setup
+                if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
+                    Write-Host "  Instalator nie ma prawidlowego podpisu ($($sig.Status)) - pomijam." -ForegroundColor Yellow
+                    continue
+                }
+                Write-Host '  Instaluje Pythona (to moze potrwac 1-3 minuty)...'
+                $p = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+                    '/quiet', 'InstallAllUsers=1', 'PrependPath=0', 'Include_test=0', 'Include_doc=0',
+                    'Include_launcher=0', 'Shortcuts=0', 'AssociateFiles=0')
+                Write-Host "  Instalator Pythona zakonczyl prace (kod $($p.ExitCode))."
+                $ok = $true
+                break
+            } catch {
+                Write-Host "  Nie udalo sie: $($_.Exception.Message)" -ForegroundColor Yellow
+            }
         }
-        winget install --id Python.Python.3.12 -e --scope machine --silent --accept-package-agreements --accept-source-agreements
+        Remove-Item $setup -ErrorAction SilentlyContinue
         $pythonw = Find-Pythonw
+        if (-not $pythonw -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Write-Host '  Ostatnia proba: winget...'
+            try {
+                winget install --id Python.Python.3.13 -e --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements
+            } catch { }
+            $pythonw = Find-Pythonw
+        }
         if (-not $pythonw) {
-            Write-Host 'Instalacja Pythona nie powiodla sie. Zainstaluj go recznie z python.org i sprobuj ponownie.' -ForegroundColor Red
+            Write-Host 'Instalacja Pythona nie powiodla sie. Zainstaluj go recznie z python.org (opcja "Install for all users") i uruchom instalator ponownie.' -ForegroundColor Red
             return
         }
     }

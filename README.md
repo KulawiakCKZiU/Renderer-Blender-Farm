@@ -62,7 +62,8 @@ Później wystarczy skrót z pulpitu. Ponowne uruchomienie, gdy farma już dzia�
 **Co robi instalator:**
 
 - sam znajduje komputer nauczyciela,
-- w razie potrzeby doinstalowuje Pythona (wymaga internetu),
+- w razie potrzeby doinstalowuje Pythona: pobiera go z komputera nauczyciela, który raz ściąga instalator
+  z python.org, i uruchamia tylko instalator z ważnym podpisem Python Software Foundation,
 - instaluje agenta, który uruchamia się przy starcie Windows i nie usypia komputera podczas renderowania.
 
 Stanowisko pojawi się w panelu po kilku sekundach. Blender pobierze się sam z komputera nauczyciela.

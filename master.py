@@ -36,6 +36,11 @@ for _d in (DATA, JOBS_DIR, UPLOADS_DIR, PACKAGES_DIR):
     os.makedirs(_d, exist_ok=True)
 
 RELEASE_URL = "https://download.blender.org/release/"
+# Python dla stanowisk: komputer nauczyciela pobiera instalator raz i rozdaje go w sieci szkolnej.
+# Stanowisko sprawdza podpis cyfrowy Python Software Foundation przed uruchomieniem.
+PYTHON_VERSION = "3.13.11"
+PYTHON_URL = "https://www.python.org/ftp/python/%s/python-%s-amd64.exe" % (PYTHON_VERSION, PYTHON_VERSION)
+PYTHON_LOCK = threading.Lock()
 AGENT_TIMEOUT = 30          # s bez kontaktu -> stanowisko offline, klatki wracają do kolejki
 MAX_ATTEMPTS = 3            # tyle prób na klatkę, potem "błąd"
 UPDATE_CHECK_EVERY = 6 * 3600
@@ -378,6 +383,27 @@ def ensure_package(version):
     except Exception as e:
         with LOCK:
             package.update(status="error", error=str(e))
+
+
+def python_installer_path():
+    """Instalator Pythona dla stanowisk (pobierany z python.org przy pierwszej potrzebie)."""
+    path = os.path.join(PACKAGES_DIR, os.path.basename(PYTHON_URL))
+    with PYTHON_LOCK:
+        if os.path.isfile(path):
+            return path
+        try:
+            part = path + ".part"
+            with http_get(PYTHON_URL, timeout=60) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            with open(part, "rb") as f:
+                if f.read(2) != b"MZ":
+                    raise RuntimeError("to nie jest plik programu")
+            os.replace(part, path)
+            fc.log("Pobrano instalator Pythona", PYTHON_VERSION)
+            return path
+        except Exception as e:
+            fc.log("Nie udało się pobrać instalatora Pythona:", e)
+            return None
 
 
 def check_updates(force_target=False):
@@ -808,6 +834,12 @@ class Handler(BaseHTTPRequestHandler):
                 save_job(job)
         self.send_json({"ok": True})
 
+    def agent_python_installer(self):
+        path = python_installer_path()
+        if not path:
+            return self.send_error_json(503, "Komputer nauczyciela nie pobrał instalatora Pythona (brak internetu?)")
+        self.send_file(path, "application/octet-stream")
+
     def agent_blender_package(self):
         v = self.query().get("version")
         if v not in available_packages():
@@ -829,7 +861,8 @@ class Handler(BaseHTTPRequestHandler):
         with open(os.path.join(fc.HERE, "install_agent.ps1"), encoding="utf-8") as f:
             script = f.read()
         script = (script.replace("__MASTER_URL__", "http://" + host).replace("__TOKEN__", settings["token"])
-                  .replace("__AGENT_FILES__", ", ".join("'%s'" % f for f in fc.AGENT_FILES)))
+                  .replace("__AGENT_FILES__", ", ".join("'%s'" % f for f in fc.AGENT_FILES))
+                  .replace("__PYTHON_URL__", PYTHON_URL))
         body = script.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
