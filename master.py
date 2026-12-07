@@ -507,6 +507,12 @@ def enroll_open():
     return time.time() < enroll["until"]
 
 
+def install_command_for(base_url):
+    """Polecenie instalacji agenta, które działa zarówno w PowerShellu, jak i w Wierszu polecenia (cmd)."""
+    return ("powershell -NoProfile -ExecutionPolicy Bypass -Command "
+            "\"irm '%s/install.ps1?token=%s' | iex\"" % (base_url, settings["token"]))
+
+
 def build_station_installer():
     """Aplikacja farmy z dopisanym adresem serwera i tokenem = „Instalator stanowiska.exe”."""
     src = os.path.join(fc.HERE, LAUNCHER_EXE)
@@ -822,7 +828,8 @@ class Handler(BaseHTTPRequestHandler):
         host = self.safe_host()
         with open(os.path.join(fc.HERE, "install_agent.ps1"), encoding="utf-8") as f:
             script = f.read()
-        script = script.replace("__MASTER_URL__", "http://" + host).replace("__TOKEN__", settings["token"])
+        script = (script.replace("__MASTER_URL__", "http://" + host).replace("__TOKEN__", settings["token"])
+                  .replace("__AGENT_FILES__", ", ".join("'%s'" % f for f in fc.AGENT_FILES)))
         body = script.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -1090,8 +1097,9 @@ class Handler(BaseHTTPRequestHandler):
             '<h2>Windows zablokował instalator?</h2>'
             '<p>Komunikat „Funkcja Inteligentna kontrola aplikacji zablokowała aplikację” oznacza, że ten komputer '
             'nie uruchamia programów bez płatnego podpisu wydawcy. Zainstaluj stanowisko poleceniem:</p>'
-            '<ol><li>Kliknij <b>prawym przyciskiem</b> przycisk Start i wybierz <b>Terminal (administrator)</b> '
-            'albo <b>Windows PowerShell (administrator)</b>. Zgódź się na zmiany (<b>Tak</b>).</li>'
+            '<ol><li>Kliknij <b>prawym przyciskiem</b> przycisk Start i wybierz <b>Terminal (administrator)</b>. '
+            'Może to być też Windows PowerShell albo Wiersz polecenia uruchomiony jako administrator – '
+            'polecenie działa w każdym z nich. Zgódź się na zmiany (<b>Tak</b>).</li>'
             '<li>Kliknij <b>Kopiuj polecenie</b> poniżej.</li>'
             '<li>W oknie terminala kliknij <b>prawym przyciskiem myszy</b> (wkleja polecenie) i naciśnij <b>Enter</b>.</li>'
             '<li>Poczekaj na napis <b>Gotowe!</b> i zamknij okno.</li></ol>'
@@ -1119,7 +1127,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def install_command(self):
         host = self.safe_host()
-        return 'irm "http://%s/install.ps1?token=%s" | iex' % (host, settings["token"])
+        return install_command_for("http://%s" % host)
 
     def station_download(self):
         if not enroll_open():

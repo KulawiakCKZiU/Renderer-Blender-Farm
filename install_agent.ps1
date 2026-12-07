@@ -1,7 +1,7 @@
 # Instalator agenta farmy renderujacej Blender.
 # Nie uruchamiaj tego pliku bezposrednio - serwer nauczyciela podstawia adres i token.
-# Na stanowisku, w PowerShell uruchomionym jako administrator:
-#   irm "http://ADRES-NAUCZYCIELA:8765/install.ps1?token=TOKEN" | iex
+# Na stanowisku (sam poprosi o uprawnienia administratora):
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 'http://ADRES-NAUCZYCIELA:8765/install.ps1?token=TOKEN' | iex"
 
 function Install-BlenderFarmAgent {
     $ErrorActionPreference = 'Stop'
@@ -9,11 +9,20 @@ function Install-BlenderFarmAgent {
     $Token = '__TOKEN__'
     $Dest = Join-Path $env:ProgramData 'BlenderFarm'
     $TaskName = 'BlenderFarmAgent'
-    $Files = @('agent.py', 'farm_common.py', 'render_setup.py')
+    $Files = @(__AGENT_FILES__)
 
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Write-Host 'Uruchom PowerShell jako administrator i sprobuj ponownie.' -ForegroundColor Red
+        # Bez uprawnien administratora: uruchom instalacje ponownie w nowym oknie, z prosba o zgode (UAC).
+        Write-Host 'Potrzebne sa uprawnienia administratora - Windows zapyta o zgode. Kliknij "Tak".' -ForegroundColor Yellow
+        $cmd = "irm '$MasterUrl/install.ps1?token=$Token' | iex"
+        try {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $cmd) | Out-Null
+            Write-Host 'Instalacja trwa w nowym oknie. To okno mozna zamknac.' -ForegroundColor Green
+        } catch {
+            Write-Host 'Nie udzielono zgody administratora - instalacja przerwana. Uruchom polecenie ponownie i kliknij "Tak".' -ForegroundColor Red
+        }
         return
     }
 
